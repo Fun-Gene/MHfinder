@@ -17,6 +17,6 @@ Requirements:
 - R package: haplo.stats
 """
 
-__version__ = "0.0.1"
-__author__ = "Microhaplotype Analysis Team"
+__version__ = "1.0.0"
+__author__ = "Di Yu, Qian Wang, Fan Liu and colleagues"
 __all__ = [] 

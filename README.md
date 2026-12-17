@@ -32,9 +32,6 @@ R:
   
 - optparse  
 - ggplot2  
-- readxl  
-- purrr  
-- readr  
 - dplyr  
 - patchwork  
 - cvms  
@@ -168,13 +165,15 @@ screen-MHs-by-SCGWAS \
 - `p_threshold`: GWAS p-value threshold  
 - `Ae_threshold`: minimum average effective number of alleles (Ae) threshold  
 - `loop_times`: Maximum GWAS loop times (optional, default unlimited)  
+- `disable_dedup_by_In`: optional flag; by default only one MH is kept per index SNP and named `{pop}_{round}` (highest In; ties broken by fewer SNPs, then lexicographically smaller first SNP ID in the MH). With `--disable-dedup-by-In`, all Ae-passing MHs are kept and named `{pop}_{round}_{k}`  
+- Index-SNP tie-breaking within each SCGWAS round: smaller P, then smaller chromosome code, then smaller base-pair position (no SNP-ID tie-break)  
 - `output`: Output file name  
   
 The selected-MH output uses three lines per candidate:  
   
 ```text  
->population_iteration_candidate  
-*indexSNP chromosome Ae(population)=value ...  
+>population_iteration  
+*indexSNP chromosome Ae(population)=value ...	In=value  
 SNP1 SNP2 SNP3 ...  
 ```  
   
@@ -185,19 +184,18 @@ If this module was installed in [analysis] mode, the following command is availa
 | Command | Purpose |  
 |---|---|  
 | `MLE_for_MHs_genotypes` | Estimate phased MH haplotypes using `haplo.stats` |  
-| `Prep_file_for_Infocalc` | Convert MH genotypes to Infocalc input |  
-| `Get_MHlist_with_max_In` | Select one MH with maximum Rosenberg's informativeness per duplicated index-SNP group |  
 | `Filter_MH_genotype_file_based_MHlist` | Filter an MH genotype table by selected MH list |  
 | `LOOCV_of_MHs` | Leave-one-out Naive Bayes ancestry-prediction evaluation |  
-| `Naive_Bayes_random_kept_MHs` | Simulate marker loss by random retained-marker subsets |  
 | `Validation_of_MHs_using_test_set` | Evaluate trained MH model on an independent test set |  
+| `Evaluation_metrics_ci` | Class-specific metrics, CIs, and confusion matrix from `*_predictions.tsv` |  
 | `Draw_manhattan_qq_of_SCGWAS` | Draw Manhattan/Q-Q plots from SCGWAS results |  
-| `Draw_PCA_of_MHs` | Draw 3D PCA plots from MH genotypes |  
-| `AUC_ACC_decline_with_n_MHs` | Summarize AUC/accuracy decline under marker loss |  
+| `Draw_PCA_of_MHs` | Draw 3D and 2D PCA plots from MH genotypes |  
 | `Stat_MHs_indexSNPs_info` | Summarize selected index-SNP frequencies and regression statistics |  
 | `Organize_MHs_information_table` | Organize selected MH annotations and forensic parameters |  
 | `Stat_allele_freq_of_MHs` | Calculate MH allele-frequency tables |  
 | `Calculate_Ae_of_MHs` | Calculate effective number of alleles across populations |  
+| `Calculate_In_of_MHs` | Calculate Rosenberg's informativeness (In) for each MH |  
+| `Calculate_lambda_of_SCGWAS` | Calculate lambda for every SCGWAS round|  
   
 ## Demo data  
   
@@ -219,3 +217,4 @@ These tests check importability, table parsing, CLI help messages, and candidate
 3. Ensure R package 'haplo.stats' is installed  
 4. Input file paths must exist and have correct format  
 5. Temporary files will be generated in current directory, recommend running in dedicated working directory  
+6. Variant IDs of input PLINK files must be unique

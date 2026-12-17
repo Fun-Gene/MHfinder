@@ -5,7 +5,6 @@ Microhaplotype preparation functionality module
 """
 
 import os
-from random import choice
 from .utils import run_plink_command
 
 
@@ -27,8 +26,10 @@ class MicrohaplotypeGenerator:
                 if len(R) > 1:
                     cliques.append(R)
                 return
-            u = choice(list(P.union(X)))
-            for v in P.difference(unmatch[u]):
+            # Tomita pivot: max |P ∩ N(u)|; tie-break by smallest vertex id
+            candidates = P.union(X)
+            u = max(candidates, key=lambda x: (len(P.intersection(unmatch[x])), -x))
+            for v in sorted(P.difference(unmatch[u])):
                 newR = R.copy()
                 newR.add(v)
                 newP = P.intersection(unmatch[v])
@@ -72,8 +73,16 @@ class MicrohaplotypeGenerator:
         
         # plink calculate linkage disequilibrium
         length_threshold_kb = length_threshold / 1000
-        ld_file = os.path.basename(input_prefix) + '.ld'
-        cmd = f'plink --bfile {input_prefix} --extract {snplist} --r2 --ld-window 10000 --ld-window-kb {length_threshold_kb} --ld-window-r2 0 --out {os.path.basename(input_prefix)}'
+        output_dir = os.path.dirname(os.path.abspath(output))
+        if not output_dir:
+            output_dir = os.getcwd()
+        input_basename = os.path.basename(input_prefix)
+        ld_out_prefix = os.path.join(
+            output_dir,
+            f'{input_basename}_len{length_threshold}_n{min_site_number}_r{r2_threshold}'
+        )
+        ld_file = ld_out_prefix + '.ld'
+        cmd = f'plink --bfile {input_prefix} --extract {snplist} --r2 --ld-window 10000 --ld-window-kb {length_threshold_kb} --ld-window-r2 0 --out {ld_out_prefix}'
         run_plink_command(cmd)
 
         if not os.path.exists(ld_file):

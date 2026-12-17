@@ -46,26 +46,18 @@ def calc_mh_ae_cli():
     _run_tool("Calculate_Ae_of_MHs.py")
 
 
-def naivebayes_random_kept_mhs_cli():
-    _run_tool("Naive_Bayes_random_kept_MHs.py")
+def calc_mh_in_cli():
+    _run_tool("Calculate_In_of_MHs.py")
+
+
+def calc_lambda_of_scgwas_cli():
+    _run_tool("Calculate_lambda_of_SCGWAS.py")
+
+
+def evaluate_predictions_ci_cli():
+    _run_tool("Evaluation_metrics_ci.py")
 
 
 def filter_mh_genotype_by_list_cli():
     _run_tool("Filter_MH_genotype_file_based_MHlist.py")
-
-
-def get_mhlist_max_in_cli():
-    _run_tool("Get_MHlist_with_max_In.py")
-
-
-def prep_infocalc_input_cli():
-    _run_tool("Prep_file_for_Infocalc.py")
-
-
-def auc_acc_decline_with_n_mhs_cli():
-    _tools_dir = os.path.dirname(os.path.abspath(__file__))
-    r_script = os.path.join(_tools_dir, "AUC_ACC_decline_with_n_MHs.r")
-    cmd = ["Rscript", r_script] + sys.argv[1:]
-    completed = subprocess.run(cmd)
-    raise SystemExit(completed.returncode)
 

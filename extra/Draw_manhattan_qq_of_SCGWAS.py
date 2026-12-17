@@ -1,5 +1,41 @@
 import argparse
 import os
+from scipy.stats import chi2
+
+# Median of chi-square with 1 df. lambda_GC = median(STAT^2) / this value.
+NULL_CHI2_MEDIAN = float(chi2.ppf(0.5, 1))
+
+
+def lambda_gc_of_final_round(assoc_path):
+    """lambda_GC from one final-round assoc.logistic file.
+
+    Uses every ADD row in that file. Index SNPs are not merged in, and SNPs
+    listed in the filter file are not removed.
+    """
+    chi2_values = []
+    assoc_file = open(assoc_path, 'r')
+    assoc_file.readline()
+    for gwas_line in assoc_file:
+        cols = gwas_line.split()
+        if len(cols) < 12 or cols[4] != 'ADD':
+            continue
+        if cols[10] == 'NA' or cols[11] == 'NA':
+            continue
+        stat = float(cols[10])
+        if stat != stat:
+            continue
+        chi2_values.append(stat * stat)
+    assoc_file.close()
+    chi2_values.sort()
+    n_values = len(chi2_values)
+    if n_values == 0:
+        raise RuntimeError(f'No ADD statistics in final-round file: {assoc_path}')
+    mid = n_values // 2
+    if n_values % 2 == 1:
+        median_chi2 = chi2_values[mid]
+    else:
+        median_chi2 = (chi2_values[mid - 1] + chi2_values[mid]) / 2
+    return median_chi2 / NULL_CHI2_MEDIAN
 
 parser = argparse.ArgumentParser(description = 'Draw Manhattan and QQ plots of SCGWAS')
 parser.add_argument('--mhs-info-file', '-m', type=str, required=True,
@@ -24,6 +60,7 @@ infile = open(mhs_info_file, 'r')
 ## Initialize the first population
 line1 = infile.readline().strip().lstrip('>').split('_')
 popAll = []
+lambda_gc = {}
 pop = line1[0]
 popAll.append(pop)
 roundTime = int(line1[1])
@@ -59,6 +96,8 @@ for line in infile:
 
         ## Get SNPs need to be deleted from the background gwas results
         if pop != popAll[-1]:
+            final_round_assoc = f'{scgwas_dir}SCGWAS_{popAll[-1]}_{roundTimeRem + 1}.assoc.logistic'
+            lambda_gc[popAll[-1]] = lambda_gc_of_final_round(final_round_assoc)
             final_gwas_filtered_file = f'{scgwas_dir}SCGWAS_{popAll[-1]}_{roundTimeRem + 1}.filter.assoc.logistic'
             final_gwas_filtered_file = open(final_gwas_filtered_file, 'r')
             del_SNPs = []
@@ -95,6 +134,8 @@ for line in infile:
     i += 1
 
 ## Background of final population
+final_round_assoc = f'{scgwas_dir}SCGWAS_{popAll[-1]}_{roundTimeRem + 1}.assoc.logistic'
+lambda_gc[popAll[-1]] = lambda_gc_of_final_round(final_round_assoc)
 final_gwas_filtered_file = f'{scgwas_dir}SCGWAS_{popAll[-1]}_{roundTimeRem + 1}.filter.assoc.logistic'
 final_gwas_filtered_file = open(final_gwas_filtered_file, 'r')
 del_SNPs = []
@@ -112,10 +153,20 @@ for gwas_line in final_gwas_unfiltered_file:
 final_gwas_unfiltered_file.close()
 outfile.close()
 
-# End of MHs information and run Rscript
+# Raw lambda_GC, full precision. Rounding to 4 decimals happens in the QQ plot.
 infile.close()
+lambda_file = f'{output_dir}SCGWAS_lambda_GC.tsv'
+lambda_out = open(lambda_file, 'w')
+lambda_out.write('population\tlambda_GC\n')
+for pop_name in popAll:
+    lambda_out.write(f'{pop_name}\t{lambda_gc[pop_name]}\n')
+    print(f'{pop_name}\tlambda_GC\t{lambda_gc[pop_name]}')
+lambda_out.close()
+print(f'Wrote {lambda_file}')
+
+# End of MHs information and run Rscript
 gwas_result_files = [f'{output_dir}SCGWAS_{pop}_merge.assoc.logistic' for pop in popAll]
 _rscript = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rscript', 'Manhattan_qq_plot_of_many_gwas_result.r')
 gwas_g = ','.join(gwas_result_files)
-cmd = f'Rscript {_rscript} -p {p_value_threshold} -g {gwas_g} -o {output_prefix}'
+cmd = f'Rscript {_rscript} -p {p_value_threshold} -g {gwas_g} -o {output_prefix} -l {lambda_file}'
 os.system(cmd)

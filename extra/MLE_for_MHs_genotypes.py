@@ -7,11 +7,12 @@ parser.add_argument('--plink-prefix', '-p', type=str, required=True,
 parser.add_argument('--mhs-info-file', '-m', type=str, required=True,
                        help='MHs information file')
 parser.add_argument('--output', '-o', type=str, required=True,
-                       help='Output filename')
+                       help='Output phased MH genotype filename; also writes {output}.post with per-sample max_post')
 args = parser.parse_args()
 plink_prefix = args.plink_prefix
 mhs_info_file = args.mhs_info_file
 output = args.output
+
 
 # Get genotypes of SNPs in all candidate MHs
 
@@ -38,3 +39,5 @@ _tools_dir = os.path.dirname(os.path.abspath(__file__))
 _rscript = os.path.join(_tools_dir, 'rscript', 'MHs_phasing.R')
 cmd = f'Rscript {_rscript} -p SNPs_in_all_candidate_MHs -m {mhs_info_file} -o {output}'
 os.system(cmd)
+print(f'Phased genotypes: {output}')
+print(f'Max posterior probabilities: {output}.post')

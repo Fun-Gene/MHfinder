@@ -4,6 +4,7 @@ library(dplyr)
 library(patchwork)
 library(ggplot2)
 library(ggrepel)
+library(grid)
 
 parser <- OptionParser(description = "Manhattan and QQ plot for many GWAS results")
 parser <- add_option(parser, c("-p", "--p_value_threshold"), type = "numeric",
@@ -12,6 +13,8 @@ parser <- add_option(parser, c("-g", "--gwas_result_files"), type = "character",
                      help = "One or more GWAS result file paths, comma-separated (e.g. file1.txt,file2.txt)")
 parser <- add_option(parser, c("-o", "--output_prefix"), type = "character",
                      help = "Output file prefix")
+parser <- add_option(parser, c("-l", "--lambda_file"), type = "character",
+                     help = "TSV with raw lambda_GC for each population")
 args <- parse_args(parser)
 
 #args <- parse_args(parser, args = c("-p", "5e-8", "-g", "SCGWAS_AFR_merge.assoc.logistic, SCGWAS_AMR_merge.assoc.logistic, SCGWAS_EAS_merge.assoc.logistic, SCGWAS_EUR_merge.assoc.logistic, SCGWAS_SAS_merge.assoc.logistic", "-o", "try_manhattan_qq"))
@@ -19,6 +22,7 @@ args <- parse_args(parser)
 p_value_threshold <- args$p_value_threshold
 gwas_result_files <- trimws(strsplit(args$gwas_result_files, ",")[[1]])
 output_prefix <- args$output_prefix
+lambda_gc <- data.table::fread(args$lambda_file)
 
 # Read each GWAS result file and preprocessing
 gwas_result_list <- lapply(gwas_result_files, data.table::fread)
@@ -98,7 +102,7 @@ plot_qq <- ggplot(gwas_result_merged, aes(x = expected, y = observed, color = po
     geom_point(size = 1.5) +
     geom_abline(intercept = 0, slope = 1, color = "red", linewidth = 0.8) +
     scale_color_manual(values = color_map) +
-    coord_transform(ylim = c(0, 200)) +
+    coord_cartesian(ylim = c(0, 200)) +
     labs(
         x = expression(Expected ~ -log[10](italic(p))),
         y = expression(Observed ~ -log[10](italic(p))),
@@ -115,6 +119,35 @@ plot_qq <- ggplot(gwas_result_merged, aes(x = expected, y = observed, color = po
         legend.background = element_rect(fill = "white", color = NA),
         plot.margin = margin(t = 20, r = 5, b = 5, l = 5)
     )
+
+# Center of the QQ panel: italic lambda, upright GC subscript, 4 decimal places
+lambda_gc <- lambda_gc[match(names(gwas_result_list), lambda_gc$population), ]
+if (any(is.na(lambda_gc$population))) {
+  stop("lambda_GC file is missing a population used in the QQ plot")
+}
+n_lambda <- nrow(lambda_gc)
+line_gap <- 0.07
+label_y <- 0.5 - (seq_len(n_lambda) - (n_lambda + 1) / 2) * line_gap
+lambda_labels <- lapply(seq_len(n_lambda), function(i) {
+  textGrob(
+    label = as.expression(bquote(
+      lambda[plain(GC)](.(lambda_gc$population[i])) == .(sprintf("%.4f", lambda_gc$lambda_GC[i]))
+    )),
+    x = 0.5,
+    y = label_y[i],
+    gp = gpar(fontsize = 15, col = unname(color_map[lambda_gc$population[i]]))
+  )
+})
+lambda_grob <- gTree(children = do.call(gList, c(
+  list(rectGrob(
+    x = 0.5, y = 0.5, width = 0.62, height = line_gap * n_lambda + 0.05,
+    gp = gpar(fill = rgb(1, 1, 1, 0.9), col = NA)
+  )),
+  lambda_labels
+)))
+plot_qq <- plot_qq + annotation_custom(
+  lambda_grob, xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf
+)
 
 # Patchwork and save
 manhattan_plot_list <- c(manhattan_plot_list, list(QQ = plot_qq))

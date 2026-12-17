@@ -4,8 +4,6 @@ import numpy as np
 from sklearn import preprocessing
 from sklearn.naive_bayes import CategoricalNB
 from scipy.special import logsumexp
-from sklearn import metrics
-import os
 
 parser = argparse.ArgumentParser(description = 'Validation of MHs using test set')
 parser.add_argument('--training-genotype-file', '-g', type=str, required=True,
@@ -22,14 +20,24 @@ test_genotype_file = args.test_genotype_file
 sample_info_file = args.sample_info_file
 output_prefix = args.output_prefix
 
-def joint_log_likelihood(X):
+def reshape_mh_genotype(genotype_file):
+    genotype_df = pd.read_csv(genotype_file, sep='\t').iloc[:, 1:]
+    genotype_long = pd.melt(genotype_df, id_vars = 'IID', var_name = 'Locus.Allele', value_name = 'Genotype')
+    genotype_long[['Locus', 'Allele']] = genotype_long['Locus.Allele'].str.split('.', expand = True)
+    del(genotype_long['Locus.Allele'])
+    genotype_wide = genotype_long.pivot(index = ['IID', 'Allele'], columns = 'Locus', values = 'Genotype').reset_index().drop(columns = ['Allele'])
+    return genotype_wide
+
+def joint_log_likelihood(X, CNB):
+    # Unknown haplotypes encoded as -1 are skipped (no likelihood contribution)
     jll = np.zeros(CNB.class_count_.shape[0])
     for j in range(CNB.n_features_in_):
-        indice1 = X[0, j]
-        indice2 = X[1, j]
-        if indice1 < CNB.feature_log_prob_[j].shape[1]:
+        n_cat = CNB.feature_log_prob_[j].shape[1]
+        indice1 = int(X[0, j])
+        indice2 = int(X[1, j])
+        if 0 <= indice1 < n_cat:
             jll += CNB.feature_log_prob_[j][:, indice1]
-        if indice2 < CNB.feature_log_prob_[j].shape[1]:
+        if 0 <= indice2 < n_cat:
             jll += CNB.feature_log_prob_[j][:, indice2]
     total_ll = jll + CNB.class_log_prior_
     return total_ll
@@ -38,103 +46,57 @@ def joint_log_likelihood(X):
 sample_info_df = pd.read_csv(sample_info_file, sep='\t').iloc[:, 1:]
 sample_info_df.columns = ['IID', 'population']
 
-# Read in and reshape training set genotype     
-training_genotype_df = pd.read_csv(training_genotype_file, sep='\t').iloc[:, 1:]
-training_genotype_long = pd.melt(training_genotype_df, id_vars = 'IID', var_name = 'Locus.Allele', value_name = 'Genotype')
-training_genotype_long[['Locus', 'Allele']] = training_genotype_long['Locus.Allele'].str.split('.', expand = True)
-del(training_genotype_long['Locus.Allele'])
-training_genotype_wide = training_genotype_long.pivot(index = ['IID', 'Allele'], columns = 'Locus', values = 'Genotype').reset_index().drop(columns = ['Allele'])
+# Read in and reshape training / test genotypes
+training_genotype_wide = reshape_mh_genotype(training_genotype_file)
 training_genotype_wide_withInfo = pd.merge(training_genotype_wide, sample_info_df, on = 'IID', how = 'left')
-populationTrueTrain = list(training_genotype_wide_withInfo['population'])[::2]
 
-# Read in and reshape test set genotype
-test_genotype_df = pd.read_csv(test_genotype_file, sep='\t').iloc[:, 1:]
-test_genotype_long = pd.melt(test_genotype_df, id_vars = 'IID', var_name = 'Locus.Allele', value_name = 'Genotype')
-test_genotype_long[['Locus', 'Allele']] = test_genotype_long['Locus.Allele'].str.split('.', expand = True)
-del(test_genotype_long['Locus.Allele'])
-test_genotype_wide = test_genotype_long.pivot(index = ['IID', 'Allele'], columns = 'Locus', values = 'Genotype').reset_index().drop(columns = ['Allele'])
+test_genotype_wide = reshape_mh_genotype(test_genotype_file)
+mh_cols = [c for c in training_genotype_wide.columns if c != 'IID']
+test_genotype_wide = test_genotype_wide[['IID'] + mh_cols]
 test_genotype_wide_withInfo = pd.merge(test_genotype_wide, sample_info_df, on = 'IID', how = 'left')
+IID_test = list(test_genotype_wide_withInfo['IID'])[::2]
 populationTrueTest = list(test_genotype_wide_withInfo['population'])[::2]
 
-# Merge training and test set genotype, add sample information
-dataMerge_withInfo = pd.concat([training_genotype_wide_withInfo, test_genotype_wide_withInfo], ignore_index = True)
-
-# Prepare y
+# Population labels: fit on training only
 popEncoder = preprocessing.LabelEncoder()
-popEncoder.fit(dataMerge_withInfo['population'].drop_duplicates())
+popEncoder.fit(training_genotype_wide_withInfo['population'].drop_duplicates())
 yTrainTwice = popEncoder.transform(training_genotype_wide_withInfo['population'])
+class_names = list(popEncoder.classes_)
 
-# LabelEncoder coding
-le = preprocessing.LabelEncoder()
-dataNum = [[1] * (dataMerge_withInfo.shape[1] - 2)] * dataMerge_withInfo.shape[0]
-dataNum = np.array(dataNum)
-for i in range(1, dataMerge_withInfo.shape[1] - 1):
-    le.fit(dataMerge_withInfo.iloc[:, i].drop_duplicates())
-    dataNum[:, i - 1] = le.transform(dataMerge_withInfo.iloc[:, i])
+# Haplotypes: OrdinalEncoder fit on training only; unseen test alleles -> -1
+train_raw = training_genotype_wide_withInfo[mh_cols].to_numpy(dtype = object)
+test_raw = test_genotype_wide_withInfo[mh_cols].to_numpy(dtype = object)
+trainX = np.empty(train_raw.shape, dtype = int)
+testX_all = np.empty(test_raw.shape, dtype = int)
+n_unknown = 0
+for j in range(len(mh_cols)):
+    enc = preprocessing.OrdinalEncoder(handle_unknown = 'use_encoded_value', unknown_value = -1)
+    trainX[:, j] = enc.fit_transform(train_raw[:, j].reshape(-1, 1)).ravel().astype(int)
+    testX_all[:, j] = enc.transform(test_raw[:, j].reshape(-1, 1)).ravel().astype(int)
+    n_unknown += int(np.sum(testX_all[:, j] < 0))
+print(f'Unseen haplotype allele codes in test set: {n_unknown}')
 
-# Build model
-trainX = dataNum[:training_genotype_wide_withInfo.shape[0],]
+# Build model on training set
 trainY = np.array(yTrainTwice)
 CNB = CategoricalNB()
 CNB.fit(trainX, trainY)
 
 # Predict test set
-probTable = np.zeros(shape=(len(populationTrueTest), popEncoder.classes_.shape[0]))
+probTable = np.zeros(shape=(len(populationTrueTest), len(class_names)))
 for i in range(len(populationTrueTest)):
-    testX = dataNum[2 * i + training_genotype_wide_withInfo.shape[0]: 2 * i + 2 + training_genotype_wide_withInfo.shape[0],]
-    jll = joint_log_likelihood(testX)
+    testX = testX_all[2 * i: 2 * i + 2, ]
+    jll = joint_log_likelihood(testX, CNB)
     log_prob_all = logsumexp(jll)
     normalizedLogProb = jll - log_prob_all
-    probTable[i,] = np.exp(normalizedLogProb)
+    # CNB.classes_ are label codes 0..K-1 matching popEncoder.classes_ order
+    probTable[i, ] = np.exp(normalizedLogProb)
 yPred = CNB.classes_[np.argmax(probTable, axis=1)]
-yPred = list(yPred)
 populationPredTest = popEncoder.inverse_transform(yPred)
 
-# Calculate evaluation metrics
-## Accuracy
-Accuracy = metrics.accuracy_score(list(populationTrueTest), list(populationPredTest))
-accFile = open(f'{output_prefix}_accuracy.txt', 'w')
-accFile.write(f'{Accuracy}\n')
-accFile.close()
-## Confusion matrix
-Confusion_matrix = metrics.confusion_matrix(list(populationTrueTest), list(populationPredTest)).T
-Confusion_matrix_labels = popEncoder.inverse_transform(np.arange(Confusion_matrix.shape[0]))
-Confusion_matrix_df = pd.DataFrame(Confusion_matrix, index = Confusion_matrix_labels, columns = Confusion_matrix_labels)
-Confusion_matrix_df.index.name = 'Prediction'
-Confusion_matrix_df.columns = pd.MultiIndex.from_arrays([
-    ['Target'] * len(Confusion_matrix_labels),
-    Confusion_matrix_labels
-])
-Confusion_matrix_df.to_excel(f'{output_prefix}_confusion_matrix.xlsx')
-## AUC, Specificity, Sensitivity, PPV and NPV
-lb = preprocessing.LabelBinarizer()
-populationTrueforROC = lb.fit_transform(populationTrueTest)
-poulationPredforROC = lb.fit_transform(populationPredTest)
-AUCs = np.zeros(popEncoder.classes_.shape[0])
-Specificities = np.zeros(popEncoder.classes_.shape[0])
-Sensitivities = np.zeros(popEncoder.classes_.shape[0])
-PPVs = np.zeros(popEncoder.classes_.shape[0])
-NPVs = np.zeros(popEncoder.classes_.shape[0])
-for i in range(popEncoder.classes_.shape[0]):
-    AUCs[i] = metrics.roc_auc_score(populationTrueforROC[:,i], probTable[:,i])
-    Sensitivities[i] = metrics.recall_score(populationTrueforROC[:,i], poulationPredforROC[:,i], pos_label = 1)
-    Specificities[i] = metrics.recall_score(populationTrueforROC[:,i], poulationPredforROC[:,i], pos_label = 0)
-    PPVs[i] = metrics.precision_score(populationTrueforROC[:,i], poulationPredforROC[:,i], pos_label = 1)
-    NPVs[i] = metrics.precision_score(populationTrueforROC[:,i], poulationPredforROC[:,i], pos_label = 0)
-evaluationMetrics = pd.DataFrame(np.column_stack([AUCs, Specificities, Sensitivities, PPVs, NPVs]), columns = ['AUC', 'Specificity', 'Sensitivity', 'PPV', 'NPV'])
-evaluationMetrics.index = Confusion_matrix_labels
-evaluationMetrics.to_excel(f'{output_prefix}_evaluation_metrics.xlsx')
-
-# Draw confusion matrix plot
-## Write yPred and yTrue to file
-yPredFile = open(f'{output_prefix}_yPred.txt', 'w')
-yTrueFile = open(f'{output_prefix}_yTrue.txt', 'w')
-for i in range(len(populationPredTest)):
-    yPredFile.write(f'{populationPredTest[i]}\n')
-    yTrueFile.write(f'{populationTrueTest[i]}\n')
-yPredFile.close()
-yTrueFile.close()
-## Draw confusion matrix plot
-_rscript = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rscript', 'Draw_confusion_matrix.r')
-cmd = f'Rscript {_rscript} -p {output_prefix}_yPred.txt -t {output_prefix}_yTrue.txt -o {output_prefix}_confusion_matrix.tiff'
-os.system(cmd)
+# Save predictions.tsv only (IID, yTrue, yPred, class probabilities)
+pred_df = pd.DataFrame({'IID': IID_test, 'yTrue': populationTrueTest, 'yPred': list(populationPredTest)})
+for j, cname in enumerate(class_names):
+    pred_df[cname] = probTable[:, j]
+predictions_tsv = f'{output_prefix}_predictions.tsv'
+pred_df.to_csv(predictions_tsv, sep='\t', index=False)
+print(f'Wrote {predictions_tsv}')

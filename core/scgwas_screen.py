@@ -31,96 +31,87 @@ class SCGWASScreener:
         result_df = pd.read_csv(output_file, sep='\t')
         return result_df
   
-    def _check_diversity(self, mhs_list, input_prefix, mhs_diversity_threshold):
-        """Check if MHs Diversity value is greater than or equal to threshold"""
-        checked_d_value = []
-        diversity_checked = []
-        snps = set()
-        for mh in mhs_list:
-            snps.update(mh)
-        
-        cmd = f'plink --bfile {input_prefix} --snps {", ".join(snps)} --recodeA --out tem_file_for_calculate_Diversity'
-        run_plink_command(cmd)
-        
-        infile_raw = open('tem_file_for_calculate_Diversity.raw', 'r')
-        first_line = infile_raw.readline().strip().split()
-        infile_raw.close()
-        
-        raw_colnames = first_line[0:6]
-        for element in first_line[6:]:
-            element = element.split('_')
-            raw_colnames.append(element[0])
-        
-        geno_number = pd.read_csv('tem_file_for_calculate_Diversity.raw', sep=' ')
-        geno_number.columns = raw_colnames
-        
-        for mh in mhs_list:
-            upstairs = 0
-            downstairs = geno_number.shape[0] * (geno_number.shape[0] - 1) / 2
-            
-            for m in range(geno_number.shape[0] - 1):
-                for n in range(m + 1, geno_number.shape[0]):
-                    count_snp = 0
-                    for snp in mh:
-                        if geno_number[snp].iloc[m] != geno_number[snp].iloc[n]:
-                            count_snp += 1
-                    if count_snp >= 2:
-                        upstairs += 1
-            
-            diversity = upstairs / downstairs
-            if diversity >= mhs_diversity_threshold:
-                checked_d_value.append(mh)
-                diversity_checked.append(diversity)
-        
-        del geno_number
-        if os.path.exists('tem_file_for_calculate_Diversity.raw'):
-            os.remove('tem_file_for_calculate_Diversity.raw')
-        collect()
-        
-        return checked_d_value, diversity_checked
-
-    def _check_Ae(self, mhs_list, input_prefix, sample_info, Ae_threshold):
-        """Check if MHs Effective number of alleles is greater than or equal to threshold"""
-        checked_Ae_value = []
-        Ae_checked = []
+    def _phase_mhs(self, mhs_list, input_prefix, sample_info):
+        """
+        Extract genotypes and phase each MH.
+        Returns list of dicts: {'mh': [...], 'phased': DataFrame with hap alleles + IID + population}
+        """
+        sample_info = sample_info.copy()
+        sample_info.columns = ['IID', 'population']
         snps = set()
         for mh in mhs_list:
             snps.update(mh)
         cmd = f'plink --bfile {input_prefix} --snps {", ".join(snps)} --recode --out tem_file_for_calculate_Ae'
         run_plink_command(cmd)
         dfPed = pd.read_csv('tem_file_for_calculate_Ae.ped', sep=' ', header=None)
-        dfMap = pd.read_csv('tem_file_for_calculate_Ae.map', header=None, sep = '\t')
+        dfMap = pd.read_csv('tem_file_for_calculate_Ae.map', header=None, sep='\t')
         dfMap['a1'] = dfMap[1] + '.a1'
         dfMap['a2'] = dfMap[1] + '.a2'
         dfPed.columns = ['FID', 'IID', 'mother', 'father', 'sex', 'pheno'] + list(dfMap[['a1', 'a2']].to_numpy().flatten(order='C'))
+        records = []
         for mh in mhs_list:
             label = [f'{snp}.a{allele}' for snp in mh for allele in [1, 2]]
             dfGeno = dfPed[label]
-            MH_colname = ['tmp.A1', 'tmp.A2']
             dfPhased = self._GTbyHS(dfGeno)
-            dfPhased = dfPhased.reset_index(drop = True)
-            sample_info.columns = ['IID', 'population']
+            dfPhased = dfPhased.reset_index(drop=True)
             dfPhased = pd.concat([dfPhased, dfPed[['IID']]], axis=1)
-            dfPhased = dfPhased.merge(sample_info, on = 'IID', how = 'inner')
-            ae_values = []
-            ae_values_rem = []
+            dfPhased = dfPhased.merge(sample_info, on='IID', how='inner')
+            records.append({'mh': mh, 'phased': dfPhased})
+        return records
+
+    def _compute_Ae(self, records):
+        """
+        Compute per-population Ae and mean Ae from phased MH records.
+        Adds to each record: ae_by_pop, mean_Ae, ae_text
+        """
+        for record in records:
+            dfPhased = record['phased']
+            ae_by_pop = {}
+            ae_texts = []
             for population, dfPhased_sub in dfPhased.groupby('population'):
-                genotypes = dfPhased_sub.iloc[:,:2].values.flatten()
+                genotypes = dfPhased_sub.iloc[:, :2].values.flatten()
                 genotypes_counts = pd.Series(genotypes).value_counts()
                 total_counts = len(genotypes)
                 genotype_frequencies = genotypes_counts / total_counts
                 sum_squared_frequencies = (genotype_frequencies ** 2).sum()
                 ae_value = 1 / sum_squared_frequencies
-                ae_value_rem = f'Ae({population})={ae_value}'
-                ae_values.append(ae_value)
-                ae_values_rem.append(ae_value_rem)
-            if np.mean(ae_values) >= Ae_threshold:
-                checked_Ae_value.append(mh)
-                Ae_checked.append(', '.join(ae_values_rem))
-        return checked_Ae_value, Ae_checked
+                ae_by_pop[population] = ae_value
+                ae_texts.append(f'Ae({population})={ae_value}')
+            record['ae_by_pop'] = ae_by_pop
+            record['mean_Ae'] = float(np.mean(list(ae_by_pop.values()))) if len(ae_by_pop) > 0 else 0.0
+            record['ae_text'] = ', '.join(ae_texts)
+        return records
+
+    def _compute_In(self, records):
+        """
+        Compute Rosenberg's informativeness (In) from phased MH records
+        (Rosenberg et al. 2003 Eq. 4; natural log; equal prior 1/K).
+        Adds to each record: In
+        """
+        for record in records:
+            dfPhased = record['phased']
+            allele_series = pd.Series(dfPhased.iloc[:, :2].to_numpy().ravel())
+            pop_series = pd.Series(np.repeat(dfPhased['population'].to_numpy(), 2))
+            valid = allele_series.notna() & pop_series.notna()
+            counts = pd.crosstab(pop_series[valid], allele_series[valid]).to_numpy(dtype=float)
+            row_sums = counts.sum(axis=1, keepdims=True)
+            valid_pops = row_sums[:, 0] > 0
+            counts = counts[valid_pops]
+            row_sums = row_sums[valid_pops]
+            K = counts.shape[0]
+            if K < 2:
+                record['In'] = 0.0
+                continue
+            freqs = counts / row_sums
+            p_bar = freqs.mean(axis=0)
+            term1 = -np.sum(np.where(p_bar > 0, p_bar * np.log(np.where(p_bar > 0, p_bar, 1.0)), 0.0))
+            term2 = np.sum(np.where(freqs > 0, (freqs / K) * np.log(np.where(freqs > 0, freqs, 1.0)), 0.0))
+            record['In'] = float(term1 + term2)
+        return records
 
     def screen_mhs_by_scgwas(self, input_prefix, sample_info, mhs_file, p_threshold, 
-                           output, mhs_diversity_threshold=None, Ae_threshold=None, loop_times=None):
+                           output, Ae_threshold=None, loop_times=None,
+                           disable_dedup_by_In=False):
         """
         Screen microhaplotypes based on stepwise conditional GWAS
         
@@ -129,10 +120,12 @@ class SCGWASScreener:
             sample_info (str): Sample information file
             mhs_file (str): Microhaplotype file from previous step
             p_threshold (float): GWAS p-value threshold
-            mhs_diversity_threshold (float, optional): Diversity threshold of microhaplotype
             Ae_threshold (float, optional): Effective number of alleles threshold
             output (str): Output file name
             loop_times (int, optional): Maximum GWAS loop times, default unlimited
+            disable_dedup_by_In (bool): If False (default), keep only the max-In MH
+                per index SNP and name it {pop}_{round}. If True, keep all passing
+                MHs and name them {pop}_{round}_{k}.
             
         Returns:
             str: Screened microhaplotype file path
@@ -144,8 +137,6 @@ class SCGWASScreener:
             raise FileNotFoundError(f"Microhaplotype file not found: {mhs_file}")
         if p_threshold <= 0 or p_threshold > 1:
             raise ValueError("p_threshold must be between 0 and 1")
-        if mhs_diversity_threshold is not None and (mhs_diversity_threshold < 0 or mhs_diversity_threshold > 1):
-            raise ValueError("mhs_diversity_threshold must be between 0 and 1")
         if Ae_threshold is not None and Ae_threshold < 1:
             raise ValueError("Ae_threshold must be greater than or equal to 1")
         if loop_times is not None and loop_times <= 0:
@@ -153,7 +144,7 @@ class SCGWASScreener:
         if loop_times is None:
             loop_times = float('inf')
         
-        print(f"Starting stepwise conditional GWAS-based microhaplotype screening, p threshold: {p_threshold}, diversity threshold: {mhs_diversity_threshold}, Ae threshold: {Ae_threshold}")
+        print(f"Starting stepwise conditional GWAS-based microhaplotype screening, p threshold: {p_threshold}, Ae threshold: {Ae_threshold}, disable_dedup_by_In: {disable_dedup_by_In}")
         
         # Read all MHs and generate SNP list
         mhs_snp_set = set()
@@ -218,7 +209,12 @@ class SCGWASScreener:
                     print(f'{genotype} Loop {i}: SCGWAS_{genotype}_{i}.filter.assoc.logistic is empty, the process for {genotype} is finished')
                     break
                 
-                data_gwas = data_gwas.sort_values(by='P')
+                # Tie-break index SNPs: smaller P, then smaller CHR, then smaller BP (stable)
+                data_gwas['CHR_num'] = pd.to_numeric(data_gwas['CHR'], errors='coerce')
+                data_gwas['BP_num'] = pd.to_numeric(data_gwas['BP'], errors='coerce')
+                data_gwas = data_gwas.sort_values(
+                    by=['P', 'CHR_num', 'BP_num'], kind='mergesort', na_position='last'
+                )
                 
                 for j in range(data_gwas.shape[0]):
                     index_snp = data_gwas.iloc[j, 0]
@@ -228,45 +224,46 @@ class SCGWASScreener:
                     selected_mhs = self._find_mhs(index_snp, mhs_list)
                     print(f'{genotype} Loop {i}: {index_snp} in MHs: {selected_mhs}')
                     
-                    if mhs_diversity_threshold is not None and Ae_threshold is not None:
-                        mhs_diversity_checked, diversity_checked = self._check_diversity(selected_mhs, input_prefix, mhs_diversity_threshold)
-                        if len(mhs_diversity_checked) == 0:
-                            mhs_checked = mhs_diversity_checked
-                        else:
-                            mhs_checked, Ae_value_checked = self._check_Ae(mhs_diversity_checked, input_prefix, sample_info_df.iloc[:, 1:3], Ae_threshold)
-                            diversity_checked = [diversity_checked[mhs_diversity_checked.index(MH)] for MH in mhs_checked]
-                    elif mhs_diversity_threshold is not None:
-                        mhs_checked, diversity_checked = self._check_diversity(selected_mhs, input_prefix, mhs_diversity_threshold)
-                    elif Ae_threshold is not None:
-                        mhs_checked, Ae_value_checked = self._check_Ae(selected_mhs, input_prefix, sample_info_df.iloc[:, 1:3], Ae_threshold)
+                    # Always phase, compute Ae and In; filter by Ae threshold only when provided
+                    mh_records = self._phase_mhs(selected_mhs, input_prefix, sample_info_df.iloc[:, 1:3])
+                    mh_records = self._compute_Ae(mh_records)
+                    mh_records = self._compute_In(mh_records)
+                    if Ae_threshold is not None:
+                        kept_records = [r for r in mh_records if r['mean_Ae'] >= Ae_threshold]
                     else:
-                        mhs_checked = selected_mhs
+                        kept_records = mh_records
+
+                    # Default: highest In; ties -> fewer SNPs, then lexicographically smaller first SNP ID
+                    if (not disable_dedup_by_In) and len(kept_records) > 0:
+                        best_record = min(
+                            kept_records,
+                            key=lambda r: (-r['In'], len(r['mh']), r['mh'][0])
+                        )
+                        kept_records = [best_record]
                     
-                    if len(mhs_checked) == 0:
-                        print(f'{genotype} Loop {i}: no MHs of {index_snp} passing Diversity or Aecheck, {index_snp} is excluded')
+                    if len(kept_records) == 0:
+                        print(f'{genotype} Loop {i}: no MHs of {index_snp} passing Ae check, {index_snp} is excluded')
                         exclud_snps.add(index_snp)
                         continue
                     else:
-                        print(f'{genotype} Loop {i}: {mhs_checked} of {index_snp} passing Diversity or Ae check, add {index_snp} to corvariant and process next loop')
+                        kept_mhs = [r['mh'] for r in kept_records]
+                        print(f'{genotype} Loop {i}: {kept_mhs} of {index_snp} passing Ae check, add {index_snp} to corvariant and process next loop')
                         index_snps.append(index_snp)
                         
-                        for k in range(len(mhs_checked)):
-                            dict_key = f'{genotype}_{i}_{k + 1}'
-                            if mhs_diversity_threshold is not None and Ae_threshold is not None:
-                                output_file.write('>' + dict_key + '\n*' + index_snp + '\t' + index_snp_chr + '\tDiversity=' + str(round(diversity_checked[k], 3)) + '\t' + Ae_value_checked[k] + '\n' + '\t'.join(mhs_checked[k]) + '\n')
-                            elif mhs_diversity_threshold is not None:
-                                output_file.write('>' + dict_key + '\n*' + index_snp + '\t' + index_snp_chr + '\tDiversity=' + str(round(diversity_checked[k], 3)) + '\n' + '\t'.join(mhs_checked[k]) + '\n')
-                            elif Ae_threshold is not None:
-                                output_file.write('>' + dict_key + '\n*' + index_snp + '\t' + index_snp_chr + '\t' + Ae_value_checked[k] + '\n' + '\t'.join(mhs_checked[k]) + '\n')
+                        for k in range(len(kept_records)):
+                            if disable_dedup_by_In:
+                                dict_key = f'{genotype}_{i}_{k + 1}'
                             else:
-                                output_file.write('>' + dict_key + '\n*' + index_snp + '\t' + index_snp_chr + '\n' + '\t'.join(mhs_checked[k]) + '\n')
-                            exclud_snps.update(mhs_checked[k])
+                                dict_key = f'{genotype}_{i}'
+                            record = kept_records[k]
+                            output_file.write('>' + dict_key + '\n*' + index_snp + '\t' + index_snp_chr + '\t' + record['ae_text'] + '\tIn=' + str(record['In']) + '\n' + '\t'.join(record['mh']) + '\n')
+                            exclud_snps.update(record['mh'])
                         
                         del data_gwas
                         collect()
                         break
                 else:
-                    print(f'{genotype} Loop {i}: No SNPs having MHs passing Diversity or Ae check, the process for {genotype} is finished')
+                    print(f'{genotype} Loop {i}: No SNPs having MHs passing Ae check, the process for {genotype} is finished')
                     break
                 
                 # Write indexSNPs to covariate file, write SNPs to be excluded to snplist

@@ -19,6 +19,7 @@ MHs_indexSNPs_dict = dict()
 MHs_chr = dict()
 MHs_unit = dict()
 MHs_N_SNPs = dict()
+MHs_In_dict = dict()
 MHs_Ae_list = []
 SNPs = set()
 infile = open(mhs_info_file, 'r')
@@ -31,6 +32,8 @@ for line in infile:
         indexSNP = line[0].lstrip('*')
         MHs_indexSNPs_dict[MH_name] = indexSNP
         MHs_chr[MH_name] = int(line[1])
+        MH_In = float(line[3].strip().split('=', 1)[1])
+        MHs_In_dict[MH_name] = MH_In
         MH_Ae = line[2].strip().split(', ')
         MH_Ae_df = pd.DataFrame([dict(x.split('=') for x in MH_Ae)])
         MH_Ae_df = MH_Ae_df.astype(float)
@@ -47,6 +50,7 @@ MHs_indexSNPs_df = pd.DataFrame(list(MHs_indexSNPs_dict.items()), columns = ['Na
 MHs_chr_df = pd.DataFrame(list(MHs_chr.items()), columns = ['Name', 'Chr'])
 MHs_unit_df = pd.DataFrame(list(MHs_unit.items()), columns = ['Name', 'Constitutional unit'])
 MHs_N_SNPs_df = pd.DataFrame(list(MHs_N_SNPs.items()), columns = ['Name', 'N SNPs'])
+MHs_In_df = pd.DataFrame(list(MHs_In_dict.items()), columns = ['Name', 'In'])
 MHs_Ae_df = pd.concat(MHs_Ae_list, ignore_index = True)
 
 # Get bim file of all SNPs in MHs
@@ -89,5 +93,6 @@ MHs_organized_info_df = pd.merge(MHs_organized_info_df, MHs_MBP_df, on = 'Name',
 MHs_organized_info_df = pd.merge(MHs_organized_info_df, MHs_unit_df, on = 'Name', how = 'left')
 MHs_organized_info_df = pd.merge(MHs_organized_info_df, MHs_N_SNPs_df, on = 'Name', how = 'left')
 MHs_organized_info_df = pd.merge(MHs_organized_info_df, MHs_length_df, on = 'Name', how = 'left')
+MHs_organized_info_df = pd.merge(MHs_organized_info_df, MHs_In_df, on = 'Name', how = 'left')
 MHs_organized_info_df = pd.merge(MHs_organized_info_df, MHs_Ae_df, on = 'Name', how = 'left')
 MHs_organized_info_df.to_excel(f'{output_prefix}_organized_MHs_info.xlsx', index = False)

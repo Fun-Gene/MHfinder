@@ -93,6 +93,9 @@ def screen_mhs_main():
                        help='Output file name')
     parser.add_argument('--loop-times', '-n', type=int,
                        help='Maximum GWAS loop times (optional, default unlimited)')
+    parser.add_argument('--disable-dedup-by-In', action='store_true',
+                       help='Keep all MHs per index SNP with names {pop}_{round}_{k}; '
+                            'default keeps only the max-In MH named {pop}_{round}')
     
     args = parser.parse_args()
     
@@ -103,10 +106,10 @@ def screen_mhs_main():
             sample_info=args.sample_info,
             mhs_file=args.mhs_file,
             p_threshold=args.p_threshold,
-            mhs_diversity_threshold=None,
             Ae_threshold=args.Ae_threshold,
             output=args.output,
-            loop_times=args.loop_times
+            loop_times=args.loop_times,
+            disable_dedup_by_In=args.disable_dedup_by_In
         )
         print(f"Stepwise conditional GWAS screening completed: {result}")
     except Exception as e:
