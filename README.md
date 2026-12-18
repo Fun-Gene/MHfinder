@@ -197,6 +197,10 @@ If this module was installed in [analysis] mode, the following command is availa
 | `Calculate_In_of_MHs` | Calculate Rosenberg's informativeness (In) for each MH |  
 | `Calculate_lambda_of_SCGWAS` | Calculate lambda for every SCGWAS round|  
   
+## Study reproducibility workflows  
+  
+The `reproducibility/` directory contains the end-to-end analysis workflows used in the MHfinder manuscript. Command reference are documented in [`reproducibility/README.md`](reproducibility/README.md).  
+  
 ## Demo data  
   
 The demo.zip contains the input files we prepared for trying out this Python module, including a set of PLINK binary files (subset from chromosome 22 of the 1000 Genomes Phase 3 data, retaining only SNPs) and a matched sample information table. You can try applying the module—from start to obtaining candidate markers, it typically takes only about 10 minutes on a PC.  

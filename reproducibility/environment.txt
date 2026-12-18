@@ -1,0 +1,26 @@
+# Tested software and package versions for the unified "mhfinder" conda environment
+conda_env=mhfinder
+mhfinder=1.0.0
+
+# Python ecosystem
+python=3.9.23
+numpy=2.0.2
+pandas=2.3.3
+scipy=1.13.1
+scikit-learn=1.6.1
+openpyxl>=3.1.0
+statsmodels>=0.13
+psutil>=5.9
+pgenlib>=0.90
+
+# R ecosystem
+R=4.5.1
+haplo.stats=1.9.8.7
+adegenet=2.1.11
+ggplot2=4.0.0
+optparse=1.7.5
+
+# External CLI tools
+plink1.9=v1.9.0-b.7.8
+plink2=v2.0.0-a.7
+bcftools=optional (for remote 1KGP 30x raw VCF recovery in steps 15-16)

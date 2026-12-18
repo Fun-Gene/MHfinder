@@ -1,0 +1,1 @@
+plink2 --pgen ../data/1000g.3202sample.GRCh38.contig.plink/all_hg38.pgen --pvar ../data/1000g.3202sample.GRCh38.contig.plink/all_hg38_rs.pvar.zst --psam ../data/1000g.3202sample.GRCh38.contig.plink/hg38_corrected.psam --allow-extra-chr --autosome --snps-only just-acgt --max-alleles 2 --maf 0.05 --geno 0.01 --make-king-table --threads 6 --memory 16000 --out kgp3202_king_all
