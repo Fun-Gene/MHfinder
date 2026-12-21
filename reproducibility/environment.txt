@@ -1,6 +1,6 @@
 # Tested software and package versions for the unified "mhfinder" conda environment
 conda_env=mhfinder
-mhfinder=1.0.0
+mhfinder=1.0.1
 
 # Python ecosystem
 python=3.9.23
