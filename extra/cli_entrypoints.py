@@ -61,3 +61,7 @@ def evaluate_predictions_ci_cli():
 def filter_mh_genotype_by_list_cli():
     _run_tool("Filter_MH_genotype_file_based_MHlist.py")
 
+
+def random_kept_mhs_simulation_cli():
+    _run_tool("random_kept_MHs_simulation.py")
+

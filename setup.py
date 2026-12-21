@@ -59,6 +59,7 @@ setup(
             "Calculate_lambda_of_SCGWAS=extra.cli_entrypoints:calc_lambda_of_scgwas_cli",
             "Evaluation_metrics_ci=extra.cli_entrypoints:evaluate_predictions_ci_cli",
             "Filter_MH_genotype_file_based_MHlist=extra.cli_entrypoints:filter_mh_genotype_by_list_cli",
+            "random_kept_MHs_simulation=extra.cli_entrypoints:random_kept_mhs_simulation_cli",
         ],
     },
     classifiers=[

@@ -3,7 +3,7 @@ import os
 
 base_dir = os.path.dirname(os.path.abspath(__file__))
 panel_path = os.path.normpath(os.path.join(
-    base_dir, "..", "01_assign_5fold",
+    base_dir, "..", "01.Assign_2504_into_5_fold",
     "integrated_call_samples_v3.20130502.ALL.panel"))
 ped698_path = os.path.join(base_dir, "698_samples_ped_populations.txt")
 kin_path = os.path.join(base_dir, "kgp3202_king_all.kin0")
@@ -44,8 +44,19 @@ for line in infile:
     if raw == "":
         continue
     parts = raw.split("\t")
-    if float(parts[5]) < 0.0221:
+    kinship = float(parts[5])
+    if kinship < 0.0221:
         continue
+    if kinship < 0.0442:
+        degree = "4th"
+    elif kinship < 0.0884:
+        degree = "3rd"
+    elif kinship < 0.177:
+        degree = "2nd"
+    elif kinship >= 0.354:
+        degree = "MZ"
+    else:
+        degree = "1st"
     iid1 = parts[0]
     iid2 = parts[1]
     if iid1 in pop_2504:
@@ -70,12 +81,12 @@ for line in infile:
         related_698[iid_698] = 1
         if iid_698 not in pair_698:
             pair_698[iid_698] = []
-        pair_698[iid_698].append(iid_2504 + "\t" + parts[4] + "\t" + parts[5])
+        pair_698[iid_698].append(iid_2504 + "\t" + parts[4] + "\t" + parts[5] + "\t" + degree)
 infile.close()
 
 outfile = open(related_path, "w", encoding="utf-8", newline="\n")
 pairfile = open(pair_path, "w", encoding="utf-8", newline="\n")
-pairfile.write("IID_698\tIID_2504\tIBS0\tKINSHIP\n")
+pairfile.write("IID_698\tIID_2504\tIBS0\tKINSHIP\tDegree\n")
 for iid in order_698:
     if iid in related_698:
         outfile.write(iid + "\n")

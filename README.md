@@ -196,6 +196,7 @@ If this module was installed in [analysis] mode, the following command is availa
 | `Calculate_Ae_of_MHs` | Calculate effective number of alleles across populations |  
 | `Calculate_In_of_MHs` | Calculate Rosenberg's informativeness (In) for each MH |  
 | `Calculate_lambda_of_SCGWAS` | Calculate lambda for every SCGWAS round|  
+| `random_kept_MHs_simulation` | Leave-one-out Naive Bayes simulation of randomly kept MH subsets |  
   
 ## Study reproducibility workflows  
   
