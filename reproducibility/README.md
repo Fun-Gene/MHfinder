@@ -1,4 +1,4 @@
-# MHfinder Study Reproducibility Workflows (`v1.0.0`)
+# MHfinder Study Reproducibility Workflows (`v1.0.1`)
 
 This directory contains the end-to-end analysis, leakage-free evaluation, baseline benchmarking, parameter sensitivity, marker-loss simulation, kinship stratification, and runtime benchmark workflows used in the MHfinder manuscript (*BMC Bioinformatics*).
 
